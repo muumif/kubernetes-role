@@ -1,0 +1,30 @@
+---
+- name: Deploy HAProxy config template
+  template:
+    src: haproxy/haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+  notify: Restart haproxy
+
+- name: Restart HAProxy immediately after config deploy
+  meta: flush_handlers
+
+- name: Ensure HAProxy is running
+  service:
+    name: haproxy
+    state: started
+    enabled: true
+
+- name: Deploy Keepalived config template
+  template:
+    src: haproxy/keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+  notify: Restart keepalived
+
+- name: Restart Keepalived immediately after config deploy
+  meta: flush_handlers
+
+- name: Ensure Keepalived is running
+  service:
+    name: keepalived
+    state: started
+    enabled: true

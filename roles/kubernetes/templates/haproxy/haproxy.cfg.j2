@@ -1,0 +1,26 @@
+listen stats
+  bind    :9000
+  mode    http
+  stats   enable
+  stats   hide-version
+  stats   uri       /stats
+  stats   refresh   30s
+  http-request use-service prometheus-exporter if { path /metrics }
+  stats admin if TRUE
+
+frontend k3s-api
+  bind :6443
+  mode tcp
+  tcp-request inspect-delay 5s
+  tcp-request content accept if { req.ssl_hello_type 1 }
+  default_backend k3s-api-https
+
+backend k3s-api-https
+  balance roundrobin
+  mode tcp
+  option tcplog
+  option tcp-check
+  default-server inter 10s downinter 5s rise 2 fall 2 slowstart 60s maxconn 250 maxqueue 256 weight 100
+  {% for host in groups['k3s_masters'] %}
+  server k3s-api-{{ loop.index }} {{ hostvars[host].ansible_host | default(host) }}:{{ api_port }} check
+  {% endfor %}

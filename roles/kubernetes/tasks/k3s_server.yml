@@ -1,0 +1,207 @@
+---
+- name: Get K3s installed version
+  ansible.builtin.command: k3s --version
+  register: k3s_version_output
+  changed_when: false
+  ignore_errors: true
+
+- name: Set K3s installed version
+  when: k3s_version_output.rc == 0
+  ansible.builtin.set_fact:
+    installed_k3s_version: "{{ k3s_version_output.stdout_lines[0].split(' ')[2] }}"
+
+- name: Download and install K3s
+  when: ( k3s_version_output.rc != 0 or installed_k3s_version is version(k3s_version, '<') )
+  block:
+    - name: Download K3s install script
+      ansible.builtin.get_url:
+        url: https://get.k3s.io/
+        timeout: 120
+        dest: /usr/local/bin/k3s-install.sh
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install K3s
+      ansible.builtin.command:
+        cmd: /usr/local/bin/k3s-install.sh
+      environment:
+        INSTALL_K3S_SKIP_START: "true"
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+      changed_when: true
+
+- name: Init first master node
+  when: inventory_hostname == groups['k3s_masters'][0]
+  block:
+    - name: Copy K3s service file
+      ansible.builtin.template:
+        src: kubernetes/k3s-cluster-init.service.j2
+        dest: /etc/systemd/system/k3s.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: service_file_ha
+
+    - name: Restart K3s service
+      when:
+        - ansible_facts.services['k3s.service'] is defined
+        - ansible_facts.services['k3s.service'].state == 'running'
+        - service_file_single.changed or service_file_ha.changed or _server_config_result.changed
+      ansible.builtin.systemd:
+        name: k3s
+        daemon_reload: true
+        state: restarted
+
+    - name: Enable and check K3s service
+      when: ansible_facts.services['k3s.service'] is not defined or ansible_facts.services['k3s.service'].state != 'running'
+      ansible.builtin.systemd:
+        name: k3s
+        daemon_reload: true
+        state: started
+        enabled: true
+
+    - name: Pause to allow first server startup
+      ansible.builtin.pause:
+        seconds: 10
+
+    - name: Get the token if randomly generated
+      block:
+        - name: Wait for token
+          ansible.builtin.wait_for:
+            path: /var/lib/rancher/k3s/server/token
+
+        - name: Read node-token from master
+          ansible.builtin.slurp:
+            src: /var/lib/rancher/k3s/server/token
+          register: node_token
+
+        - name: Store Master node-token
+          ansible.builtin.set_fact:
+            token: "{{ node_token.content | b64decode | regex_replace('\n', '') }}"
+
+- name: Start other server and verify status
+  when:
+    - inventory_hostname != groups['k3s_masters'][0]
+  block:
+    - name: Get the token from the first server
+      ansible.builtin.set_fact:
+        token: "{{ hostvars[groups['k3s_masters'][0]].token }}"
+
+    - name: Delete any existing token from the environment if different from the new one
+      ansible.builtin.lineinfile:
+        state: absent
+        path: /etc/systemd/system/k3s.service.env
+        regexp: ^K3S_TOKEN=\s*(?!{{ token }}\s*$)
+
+    - name: Add the token for joining the cluster to the environment
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/system/k3s.service.env
+        line: "{{ item }}"
+      with_items:
+        - K3S_TOKEN={{ token }}
+
+    - name: Copy K3s service file
+      ansible.builtin.template:
+        src: kubernetes/k3s-master.service.j2
+        dest: /etc/systemd/system/k3s.service
+        owner: root
+        group: root
+        mode: "0644"
+      register: service_file_ha
+
+    - name: Restart K3s service
+      when:
+        - ansible_facts.services['k3s.service'] is defined
+        - ansible_facts.services['k3s.service'].state == 'running'
+        - service_file_ha.changed or service_file_external_db.changed or _server_config_result.changed
+      ansible.builtin.systemd:
+        name: k3s
+        daemon_reload: true
+        state: restarted
+
+    - name: Enable and check K3s service
+      when: ansible_facts.services['k3s.service'] is not defined or ansible_facts.services['k3s.service'].state != 'running'
+      ansible.builtin.systemd:
+        name: k3s
+        daemon_reload: true
+        state: started
+        enabled: true
+
+
+- name: First master tasks after others have joined
+  when: inventory_hostname == groups['k3s_masters'][0]
+  block: 
+    - name: Verify that all server nodes joined
+      ansible.builtin.command:
+        cmd: >
+          k3s kubectl get nodes -l "node-role.kubernetes.io/control-plane=true" -o=jsonpath="{.items[*].metadata.name}"
+      register: nodes
+      until: nodes.rc == 0 and (nodes.stdout.split() | length) == (groups['k3s_masters'] | length)
+      retries: 20
+      delay: 10
+      changed_when: false
+
+    - name: Apply K3S kubeconfig to jump node
+      block:
+        - name: Read kubeconfig from K3s node
+          ansible.builtin.slurp:
+            src: /etc/rancher/k3s/k3s.yaml
+          register: slurped_kubeconfig
+
+        - name: Create kube directory
+          delegate_to: "{{ groups['k3s_jump'][0] }}"
+          ansible.builtin.file:
+            path: /opt/kube
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Create kube directory in home
+          delegate_to: "{{ groups['k3s_jump'][0] }}"
+          ansible.builtin.file:
+            path: ~/.kube
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Write kubeconfig to jump node
+          ansible.builtin.copy:
+            content: "{{ slurped_kubeconfig.content | b64decode }}"
+            dest: /opt/kube/config.new
+            mode: "0600"
+          delegate_to: "{{ groups['k3s_jump'][0] }}"
+          become: false
+
+        - name: Install kubectl
+          delegate_to: "{{ groups['k3s_jump'][0] }}"
+          block:
+            - name: Get latest stable kubectl version
+              shell: curl -L -s https://dl.k8s.io/release/stable.txt
+              register: kubectl_version
+              changed_when: false
+
+            - name: Download kubectl binary
+              get_url:
+                url: "https://dl.k8s.io/release/{{ kubectl_version.stdout }}/bin/linux/amd64/kubectl"
+                dest: "/usr/local/bin/kubectl"
+                mode: '0755'
+                owner: root
+                group: root
+
+        - name: Change server address in kubeconfig on jump node
+          ansible.builtin.shell: |
+            KUBECONFIG=/opt/kube/config.new kubectl config set-cluster default --server=https://{{ keepalived_virtual_ip }}:{{ api_port }}
+          delegate_to: "{{ groups['k3s_jump'][0] }}"
+          become: false
+          register: csa_result
+          changed_when: csa_result.rc == 0
+
+        - name: Merge with any existing kubeconfig on jump node
+          ansible.builtin.shell: |
+            mv /opt/kube/config.new ~/.kube/config
+          delegate_to: "{{ groups['k3s_jump'][0] }}"
+          become: false
+          register: mv_result
+          changed_when: mv_result.rc == 0

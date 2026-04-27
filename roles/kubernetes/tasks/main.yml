@@ -1,0 +1,70 @@
+---
+- name: Install required packages
+  block:
+    - name: Install required apt packages for all nodes
+      ansible.builtin.package:
+        name:
+          - python3-pip
+          - pipx
+          - python3-kubernetes
+          - python3-venv
+          - nfs-common
+          - open-iscsi
+          - bash
+          - curl
+          - mount
+          - grep
+          - gawk
+          - util-linux
+          - jq
+          - coreutils
+          - cryptsetup
+          - dmsetup
+        state: present
+      when: inventory_hostname not in groups['k3s_lb'] 
+
+    - name: Ensure iscsi_tcp kernel module
+      community.general.modprobe:
+        name: iscsi_tcp
+        state: present
+      when: inventory_hostname not in groups['k3s_lb']
+      register: longhorn__iscsi_tcp_module_enabled
+      until: longhorn__iscsi_tcp_module_enabled is succeeded
+      retries: 10
+      delay: 10
+      failed_when: longhorn__iscsi_tcp_module_enabled is failure
+    
+    - name: Ensure iscsid
+      ansible.builtin.service:
+        name: "iscsid"
+        state: "started"
+        enabled: true
+      when: inventory_hostname not in groups['k3s_lb']
+
+    - name: Install require apt package for K3s load balancer nodes
+      ansible.builtin.package:
+        name:
+          - haproxy
+          - keepalived
+        state: present
+      when: inventory_hostname in groups['k3s_lb']
+
+- name: Configure HAProxy and keepalvied for K3s load balancer
+  ansible.builtin.include_tasks:
+    file: haproxy.yml
+  when: inventory_hostname in groups['k3s_lb']
+
+- name: Install and configure K3s control plane nodes
+  ansible.builtin.include_tasks:
+    file: k3s_server.yml
+  when: inventory_hostname in groups['k3s_masters']
+
+- name: Install and configure K3s worker nodes
+  ansible.builtin.include_tasks:
+    file: k3s_worker.yml
+  when: inventory_hostname in groups['k3s_workers'] or inventory_hostname in groups['k3s_storage']
+
+- name: Install and configure K3s jump host and helm charts
+  ansible.builtin.include_tasks:
+    file: k3s_jump.yml
+  when: inventory_hostname in groups['k3s_jump']

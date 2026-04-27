@@ -1,0 +1,14 @@
+hostname: {{ rancher_hostname}}
+replicas: {{ rancher_replicas | default(1) }}                 
+bootstrapPassword: {{ rancher_admin_password }}
+
+ingress:
+  enabled: true
+  tls:
+    source: secret
+
+tls: "ingress"
+
+secrets:
+  tlsSecret:
+    name: {{ tls_secret_name}}

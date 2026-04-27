@@ -1,0 +1,20 @@
+defaultSettings:
+  createDefaultDiskLabeledNodes: true
+  replicaSoftAntiAffinity: "false"
+  allowVolumeCreationWithDegradedAvailability: "false"
+  defaultDataPath: "/var/lib/longhorn-sdb"
+  storageReservedPercentageForDefaultDisk: 0
+  replicaAutoBalance: "best-effort"
+  deletingConfirmationFlag: "false"
+
+longhornManager:
+  tolerations:
+    - key: storage
+      value: longhorn
+      effect: NoSchedule
+      
+longhornDriver:
+  tolerations:
+    - key: storage
+      value: longhorn
+      effect: NoSchedule

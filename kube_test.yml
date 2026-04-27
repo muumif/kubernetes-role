@@ -1,0 +1,10 @@
+---
+- hosts: k3s
+  gather_facts: true
+  become: true
+  vars_files:
+    - secrets.yml
+  tasks:
+    - name: Kubernetes tasks
+      include_role:
+        name: roles/kubernetes

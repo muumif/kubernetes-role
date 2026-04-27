@@ -1,0 +1,16 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+      name: wildcard-tptlab-eu
+      namespace: traefik
+spec:
+      secretName: {{ tls_secret_name }}
+      issuerRef:
+        name: azure-dns-issuer
+        kind: ClusterIssuer
+      commonName: tptlab.eu
+      dnsNames:
+            - "*.tptlab.eu"
+            - "tptlab.eu"
+            - "*.local.tptlab.eu"
+            

@@ -1,0 +1,38 @@
+---
+keepalived_auth_pass: # Keepalived authentication password, store in secret.yml
+keepalived_virtual_ip: 192.168.205.120
+
+k3s_version: v1.32.5+k3s1 # https://github.com/k3s-io/k3s/releases/
+api_port: 6443
+
+rancher_version: v2.11.3 # https://github.com/rancher/rancher/releases
+longhorn_version: 1.9.0 # https://github.com/longhorn/longhorn/releases
+traefik_version: 36.2.0 #https://github.com/traefik/traefik-helm-chart/releases
+cert_manager_crd_version: v1.18.1 # https://github.com/cert-manager/cert-manager/releases
+cert_manager_version: v1.18.1 # https://github.com/cert-manager/cert-manager/releases
+authelia_version: "0.10.34" # https://charts.authelia.com/
+metallb_version: "0.15.2" # https://github.com/metallb/metallb/releases
+
+cert_manager_chart_ref: jetstack/cert-manager
+traefik_chart_ref: traefik/traefik
+rancher_chart_ref: rancher-latest/rancher
+longhorn_chart_ref: longhorn/longhorn
+
+metallb_pool: 192.168.205.130-192.168.205.135
+
+rancher_hostname: # Rancher hostname
+rancher_admin_password: # Rancher admin password, store in secret.yml
+rancher_replicas: 1
+
+dns_recursive_nameservers:
+  - 1.1.1.1:53
+  - 1.0.0.1:53
+
+ACME_EMAIL: # Email for ACME certificate registration, store in secret.yml
+AZURE_CERT_MANAGER_SP_APP_ID: # Azure AD Application (Service Principal) ID for cert-manager, store in secret.yml
+AZURE_SUBSCRIPTION_ID: # Azure Subscription ID, store in secret.yml
+AZURE_TENANT_ID: # Azure Tenant ID, store in secret.yml
+AZURE_DNS_ZONE_RESOURCE_GROUP: # Azure DNS Zone Resource Group, store in secret.yml
+AZURE_DNS_ZONE: # Azure DNS Zone, store in secret.yml
+
+tls_secret_name: wildcard-tptlab-eu-tls
